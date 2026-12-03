@@ -1,40 +1,53 @@
-﻿import React from "react";
+﻿
+import React from "react";
 import { render, screen, fireEvent, cleanup } from "@testing-library/react";
 import { describe, it, expect, afterEach, vi } from "vitest";
 
 import CompatibilityMatrix from "./matrix";
 
-vi.mock("motion/react", () => ({
-  AnimatePresence: ({ children }: { children: React.ReactNode }) => children,
-  motion: {
-    li: ({
+vi.mock("motion/react", () => {
+  const motionKeys = new Set([
+    "initial",
+    "animate",
+    "exit",
+    "transition",
+    "variants",
+    "whileHover",
+    "whileTap",
+    "whileFocus",
+    "whileDrag",
+    "whileInView",
+    "viewport",
+    "onAnimationStart",
+    "onAnimationComplete",
+    "layout",
+    "layoutId",
+  ]);
+
+  const createMotionComponent = (tag: "div" | "section" | "li") => {
+    function MockMotionComponent({
       children,
       ...props
-    }: React.ComponentProps<"li"> & Record<string, unknown>) => {
-      const motionKeys = new Set([
-        "initial",
-        "animate",
-        "exit",
-        "transition",
-        "variants",
-        "whileHover",
-        "whileTap",
-        "whileFocus",
-        "whileDrag",
-        "whileInView",
-        "viewport",
-        "onAnimationStart",
-        "onAnimationComplete",
-        "layout",
-        "layoutId",
-      ]);
+    }: Record<string, unknown>) {
       const domProps = Object.fromEntries(
         Object.entries(props).filter(([key]) => !motionKeys.has(key)),
       );
-      return React.createElement("li", domProps, children);
+
+      return React.createElement(tag, domProps, children as React.ReactNode);
+    }
+
+    return MockMotionComponent;
+  };
+
+  return {
+    AnimatePresence: ({ children }: { children: React.ReactNode }) => children,
+    motion: {
+      div: createMotionComponent("div"),
+      section: createMotionComponent("section"),
+      li: createMotionComponent("li"),
     },
-  },
-}));
+  };
+});
 
 afterEach(() => {
   cleanup();
