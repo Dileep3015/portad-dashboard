@@ -10,7 +10,7 @@ vi.mock("@/components/reveal", () => ({
 }));
 
 vi.mock("@/lib/firebase", () => ({
-  firebaseEnabled: false,
+  firebaseEnabled: true,
   getFirebaseApi: () => null,
 }));
 
@@ -103,6 +103,76 @@ describe("Account page", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("starts GitHub sign-in, shows busy state and blocks a second click", async () => {
+    vi.spyOn(authModule, "useAuth").mockReturnValue({ ready: true, session: null });
+    let resolveSignIn!: () => void;
+    const signInPromise = new Promise<void>((resolve) => {
+      resolveSignIn = resolve;
+    });
+    const githubSpy = vi.spyOn(authModule, "signInWithGitHub").mockReturnValue(signInPromise);
+
+    render(<Account />);
+
+    const button = screen.getByRole("button", { name: "Continue with GitHub" });
+    fireEvent.click(button);
+
+    expect(githubSpy).toHaveBeenCalledTimes(1);
+    expect(button).toBeDisabled();
+
+    fireEvent.click(button);
+    expect(githubSpy).toHaveBeenCalledTimes(1);
+
+    resolveSignIn();
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Continue with GitHub" })).toBeEnabled();
+    });
+  });
+
+  it("shows a friendly GitHub error and clears it on retry", async () => {
+    vi.spyOn(authModule, "useAuth").mockReturnValue({ ready: true, session: null });
+    const githubSpy = vi
+      .spyOn(authModule, "signInWithGitHub")
+      .mockRejectedValueOnce({ code: "auth/popup-closed-by-user" })
+      .mockResolvedValueOnce();
+
+    render(<Account />);
+
+    const button = screen.getByRole("button", { name: "Continue with GitHub" });
+    fireEvent.click(button);
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Sign-in popup was closed before finishing.",
+      );
+    });
+    expect(button).toBeEnabled();
+
+    fireEvent.click(button);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(githubSpy).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it("keeps email/password and GitHub sign-in while removing Google and preview options", () => {
+    vi.spyOn(authModule, "useAuth").mockReturnValue({ ready: true, session: null });
+
+    render(<Account />);
+
+    expect(screen.getByRole("heading", { name: "Sign in to PortaD" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Email")).toBeInTheDocument();
+    expect(screen.getByLabelText("Password")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /new here\? create an account/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Continue with GitHub" })).toBeEnabled();
+
+    expect(screen.queryByRole("button", { name: /google/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /preview/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/preview/i)).not.toBeInTheDocument();
+  });
+
   it("renders signed-in session card, handles clipboard fallback, and disables repeat sign out", async () => {
     let resolveSignOut!: () => void;
     const signOutPromise = new Promise<void>((resolve) => {
@@ -131,6 +201,7 @@ describe("Account page", () => {
 
     render(<Account />);
 
+    expect(screen.getByText("Email & password")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Copy ID token" }));
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Clipboard unavailable" })).toBeInTheDocument();
